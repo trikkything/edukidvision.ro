@@ -568,7 +568,7 @@ app.get('/noutati', (req, res) => {
 
 app.get('/noutati/:slug', (req, res) => {
   const post = loadPosts().find(p => p.slug === req.params.slug && p.active);
-  if (!post) return res.status(404).send('Articolul nu a fost găsit.');
+  if (!post) return renderNotFound(req, res, 'Articolul nu a fost găsit.');
   res.render('post', {
     pageTitle: post.title + ' | EduKid Vision',
     metaDescription: post.excerpt,
@@ -579,10 +579,10 @@ app.get('/noutati/:slug', (req, res) => {
 /* Audience-specific course pages */
 app.get('/cursuri/:audience/:slug', (req, res) => {
   const { audience, slug } = req.params;
-  if (!['copii', 'adulti'].includes(audience)) return res.status(404).send('Pagina nu a fost găsită.');
+  if (!['copii', 'adulti'].includes(audience)) return renderNotFound(req, res);
   const course = loadCourses().find(c => c.slug === slug && c.audience === audience);
-  if (!course) return res.status(404).send('Pagina nu a fost găsită.');
-  if (!course.active) return res.status(404).send('Acest curs nu este momentan disponibil.');
+  if (!course) return renderNotFound(req, res);
+  if (!course.active) return renderNotFound(req, res, 'Acest curs nu este momentan disponibil.');
   res.render('course', { pageTitle: course.pageTitle, metaDescription: course.metaDescription, course });
 });
 
@@ -590,7 +590,7 @@ app.get('/cursuri/:audience/:slug', (req, res) => {
 app.get('/cursuri/:slug', (req, res) => {
   const exists = loadCourses().some(c => c.slug === req.params.slug);
   if (exists) return res.redirect(301, `/cursuri/copii/${req.params.slug}`);
-  res.status(404).send('Pagina nu a fost găsită.');
+  renderNotFound(req, res);
 });
 
 /* ─── Admin routes ────────────────────────────────────────────────────── */
@@ -998,6 +998,61 @@ app.post('/contact', contactLimiter, async (req, res) => {
     console.error('Mail error:', err);
     res.status(500).json({ error: 'Eroare la trimiterea emailului.' });
   }
+});
+
+/* ─── 404 and error handlers (must stay last) ─────────────────────────── */
+function wantsJson(req) {
+  return req.path === '/contact' || req.xhr || (req.headers.accept || '').includes('application/json');
+}
+
+function renderNotFound(req, res, message) {
+  res.status(404);
+  if (wantsJson(req)) return res.json({ error: 'Pagina nu a fost găsită.' });
+  if (res.locals.activeCourses === undefined) {
+    try { res.locals.activeCourses = loadCourses().filter(c => c.active); }
+    catch (e) { res.locals.activeCourses = []; }
+  }
+  res.render('404', { message: message || null }, (err, html) => {
+    if (err) {
+      console.error('404 render error:', err);
+      return res.type('text').send('Pagina nu a fost găsită.');
+    }
+    res.send(html);
+  });
+}
+
+app.use((req, res) => renderNotFound(req, res));
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+
+  const status = Number(err.status || err.statusCode) || 500;
+  let title = 'A apărut o eroare';
+  let message = 'Ne pare rău, ceva nu a funcționat. Te rugăm să încerci din nou mai târziu.';
+
+  if (status === 413) {
+    title = 'Cerere prea mare';
+    message = 'Datele trimise sunt prea mari.';
+  } else if (status >= 400 && status < 500) {
+    title = 'Cerere invalidă';
+    message = 'Cererea nu a putut fi procesată.';
+  }
+
+  if (status >= 500) {
+    console.error(`[error] ${req.method} ${req.originalUrl}:`, err);
+  } else {
+    console.warn(`[error] ${status} ${req.method} ${req.originalUrl}: ${err.message}`);
+  }
+
+  const code = status >= 400 && status < 600 ? status : 500;
+  res.status(code);
+  if (wantsJson(req)) return res.json({ error: message });
+  // Never expose err.message / err.stack to the client
+  res.render('error', { title, message }, (renderErr, html) => {
+    if (renderErr) return res.type('text').send(message);
+    res.send(html);
+  });
 });
 
 /* ─── Server ──────────────────────────────────────────────────────────── */

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ro">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pagina nu a fost găsită | EduKid Vision</title>
+    <meta name="robots" content="noindex" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/styles.css?v=<%= assetVersion %>" />
+    <link rel="icon" type="image/x-icon" href="/images/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png" />
+    <%- include('partials/ga') %>
+  </head>
+  <body>
+
+    <%- include('partials/header') %>
+
+    <main>
+      <section class="post-hero">
+        <div class="post-narrow">
+          <div class="post-hero-meta">
+            <span class="news-card-date">Eroare 404</span>
+          </div>
+          <h1 class="post-title">Pagina nu a fost găsită.</h1>
+          <p class="post-excerpt"><%= typeof message !== 'undefined' && message ? message : 'Se pare că pagina pe care o cauți nu există sau a fost mutată.' %></p>
+          <div class="post-footer">
+            <a href="/" class="btn btn-primary">Înapoi la pagina principală</a>
+            <a href="/noutati" class="back-link">Vezi noutățile →</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <%- include('partials/footer') %>
+    <%- include('partials/cookie-banner') %>
+    <script src="/js/main.js"></script>
+  </body>
+</html>
