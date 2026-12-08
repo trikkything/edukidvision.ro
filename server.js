@@ -5,8 +5,9 @@ const fs         = require('fs');
 const nodemailer = require('nodemailer');
 const session    = require('express-session');
 const multer     = require('multer');
+const crypto     = require('crypto');
 const helmet     = require('helmet');
-const rateLimit  = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 
 const app  = express();
 const port = process.env.PORT || 3002;
@@ -61,14 +62,82 @@ const contactLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Rate limiter for admin login — max 10 attempts per 15 min per IP
+// Real client IP: the site sits behind Cloudflare (-> Nginx -> Node), so the
+// visitor's address arrives in CF-Connecting-IP. Fall back to req.ip (which
+// relies on 'trust proxy' above). ipKeyGenerator groups IPv6 addresses by /56
+// so an attacker can't rotate through their IPv6 range to dodge the limit.
+// NOTE: this header is only trustworthy if the origin accepts traffic from
+// Cloudflare IPs alone; otherwise it can be spoofed by hitting the origin directly.
+function clientIp(req) {
+  const cf = req.headers['cf-connecting-ip'];
+  return (typeof cf === 'string' && cf.trim()) ? cf.trim() : req.ip;
+}
+function clientIpKey(req) {
+  return ipKeyGenerator(clientIp(req));
+}
+
+// Rate limiter for admin login — max 5 attempts per 15 min per IP
 const adminLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
-  message: 'Prea multe încercări. Încearcă din nou peste 15 minute.',
+  limit: 5,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: clientIpKey,
+  handler: (req, res) => {
+    res.status(429).render('admin/login', { error: 'Prea multe încercări. Încearcă din nou peste 15 minute.' });
+  },
 });
+
+/* ─── Admin login: per-username lockout ───────────────────────────────── */
+// After 10 failed attempts for one username within an hour, that username is
+// locked for 15 minutes. Kept in memory: correct as long as the app runs as a
+// single process (PM2 fork mode, as deployed). If you switch to PM2 cluster
+// mode or several instances, move this to a shared store (e.g. Redis).
+const LOGIN_FAIL_WINDOW_MS = 60 * 60 * 1000;
+const LOGIN_FAIL_MAX       = 10;
+const LOGIN_LOCK_MS        = 15 * 60 * 1000;
+const loginFailures = new Map(); // username -> { count, firstAt, lockedUntil }
+
+function usernameKey(username) {
+  return String(username || '').trim().toLowerCase().slice(0, 200);
+}
+
+function isUsernameLocked(key) {
+  const entry = loginFailures.get(key);
+  return Boolean(entry && entry.lockedUntil && entry.lockedUntil > Date.now());
+}
+
+function recordLoginFailure(key) {
+  const now = Date.now();
+  let entry = loginFailures.get(key);
+  if (!entry || now - entry.firstAt > LOGIN_FAIL_WINDOW_MS) {
+    entry = { count: 0, firstAt: now, lockedUntil: 0 };
+  }
+  entry.count += 1;
+  if (entry.count >= LOGIN_FAIL_MAX) {
+    entry.lockedUntil = now + LOGIN_LOCK_MS;
+    entry.count = 0;
+    entry.firstAt = now;
+  }
+  loginFailures.set(key, entry);
+}
+
+// Drop stale entries so the map can't grow without bound.
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of loginFailures) {
+    if (entry.lockedUntil <= now && now - entry.firstAt > LOGIN_FAIL_WINDOW_MS) loginFailures.delete(key);
+  }
+}, 10 * 60 * 1000).unref();
+
+// Constant-time comparison of a submitted value against the expected one.
+// Both sides are hashed first so the lengths always match and the compare
+// always runs, whatever was submitted (or whether the user exists).
+function safeEqual(input, expected) {
+  const a = crypto.createHash('sha256').update(String(input ?? '')).digest();
+  const b = crypto.createHash('sha256').update(String(expected ?? '')).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 // Cache-busting token for CSS links — changes on every restart/deploy
 app.locals.assetVersion = Date.now().toString(36);
@@ -505,13 +574,37 @@ app.get('/admin/login', (req, res) => {
   res.render('admin/login', { error: null });
 });
 
-app.post('/admin/login', adminLimiter, (req, res) => {
-  const { username, password } = req.body;
-  if (username === process.env.ADMIN_USER && password === process.env.ADMIN_PASSWORD) {
-    req.session.admin = true;
-    return res.redirect('/admin');
+app.post('/admin/login', adminLimiter, (req, res, next) => {
+  const username = String(req.body.username || '');
+  const password = String(req.body.password || '');
+  const key = usernameKey(username);
+  const genericError = 'Utilizator sau parolă incorectă.';
+
+  // Always evaluate both comparisons (no short-circuit) so a wrong username
+  // and a wrong password take the same time and give the same message.
+  const userOk = safeEqual(username, process.env.ADMIN_USER);
+  const passOk = safeEqual(password, process.env.ADMIN_PASSWORD);
+  const configured = Boolean(process.env.ADMIN_USER && process.env.ADMIN_PASSWORD);
+
+  if (isUsernameLocked(key)) {
+    return res.status(429).render('admin/login', { error: 'Prea multe încercări. Încearcă din nou peste 15 minute.' });
   }
-  res.render('admin/login', { error: 'Utilizator sau parolă incorectă.' });
+
+  if (configured && userOk && passOk) {
+    loginFailures.delete(key);
+    // New session id on login (prevents session fixation)
+    return req.session.regenerate(err => {
+      if (err) return next(err);
+      req.session.admin = true;
+      req.session.save(err2 => {
+        if (err2) return next(err2);
+        res.redirect('/admin');
+      });
+    });
+  }
+
+  recordLoginFailure(key);
+  res.status(401).render('admin/login', { error: genericError });
 });
 
 app.post('/admin/logout', (req, res) => {
