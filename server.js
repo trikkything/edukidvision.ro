@@ -606,7 +606,7 @@ app.get('/admin/login', (req, res) => {
   res.render('admin/login', { error: null });
 });
 
-app.post('/admin/login', adminLimiter, (req, res, next) => {
+app.post('/admin/login', adminLimiter, async (req, res, next) => {
   const username = String(req.body.username || '');
   const password = String(req.body.password || '');
   const key = usernameKey(username);
@@ -620,6 +620,13 @@ app.post('/admin/login', adminLimiter, (req, res, next) => {
 
   if (isUsernameLocked(key)) {
     return res.status(429).render('admin/login', { error: 'Prea multe încercări. Încearcă din nou peste 15 minute.' });
+  }
+
+  // CAPTCHA before the credentials are checked. Failing it doesn't count
+  // toward the username lockout, so bots can't lock the real admin out
+  // without solving Turnstile.
+  if (!(await verifyTurnstile(req.body['cf-turnstile-response'], clientIp(req)))) {
+    return res.status(400).render('admin/login', { error: 'Verificarea anti-spam a eșuat. Încearcă din nou.' });
   }
 
   if (configured && userOk && passOk) {

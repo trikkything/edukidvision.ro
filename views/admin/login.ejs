@@ -33,9 +33,16 @@
         Parolă
         <input type="password" name="password" autocomplete="current-password" required />
       </label>
+      <% if (turnstileSiteKey) { %>
+      <div class="cf-turnstile" data-sitekey="<%= turnstileSiteKey %>" data-language="ro"></div>
+      <% } %>
       <button type="submit" class="admin-btn admin-btn--primary">Intră în panou</button>
     </form>
   </div>
+
+  <% if (turnstileSiteKey) { %>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <% } %>
 
 </body>
 </html>
