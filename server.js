@@ -149,14 +149,28 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.urlencoded({ extended: true }));
 // JSON is only used by the public contact form; keep bodies small.
 app.use(express.json({ limit: '10kb' }));
+const isDev = process.env.NODE_ENV === 'development';
+const SESSION_COOKIE_NAME = 'ekv.sid';
+let sessionSecret = process.env.SESSION_SECRET;
+if (!sessionSecret) {
+  if (!isDev) {
+    console.error('SESSION_SECRET is not set. Refusing to start (set NODE_ENV=development for local runs).');
+    process.exit(1);
+  }
+  // Local development only: random per-process secret
+  sessionSecret = crypto.randomBytes(32).toString('hex');
+}
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'edukid-secret',
+  name: SESSION_COOKIE_NAME,
+  secret: sessionSecret,
   resave: false,
   saveUninitialized: false,
+  proxy: true, // behind Cloudflare/Nginx: trust X-Forwarded-Proto for the secure flag
   cookie: {
     maxAge: 8 * 60 * 60 * 1000, // 8 hours
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    // HTTPS-only everywhere except local development over plain http
+    secure: !isDev,
     sameSite: 'lax',
   },
 }));
@@ -612,8 +626,10 @@ app.post('/admin/login', adminLimiter, (req, res, next) => {
 });
 
 app.post('/admin/logout', (req, res) => {
-  req.session.destroy();
-  res.redirect('/admin/login');
+  req.session.destroy(() => {
+    res.clearCookie(SESSION_COOKIE_NAME);
+    res.redirect('/admin/login');
+  });
 });
 
 app.get('/admin', requireAdmin, (req, res) => {
