@@ -57,6 +57,13 @@ app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
 
+// helmet doesn't set Permissions-Policy: disable powerful features we don't use.
+// (YouTube/Maps embeds don't need any of these.)
+app.use((req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+  next();
+});
+
 // Trust Nginx proxy (needed for correct IP in rate limiter)
 app.set('trust proxy', 1);
 
