@@ -92,7 +92,7 @@
     <%- include('partials/footer') %>
     <%- include('partials/cookie-banner') %>
     <div id="toast" class="toast" aria-live="polite"></div>
-    <script src="/js/main.js"></script>
+    <script src="/js/main.js?v=<%= assetVersion %>"></script>
     <script nonce="<%= cspNonce %>">
       function openLightbox(btn) {
         const img = btn.querySelector('img');
