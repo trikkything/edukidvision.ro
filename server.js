@@ -35,13 +35,13 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc:    ["'self'"],
-      scriptSrc:     ["'self'", "'unsafe-inline'", "https://cdnjs.cloudflare.com", "https://fonts.googleapis.com", "https://www.googletagmanager.com", "https://ssl.google-analytics.com", "https://www.google-analytics.com", "https://googleads.g.doubleclick.net", "https://www.googleadservices.com"],
-      scriptSrcElem: ["'self'", "'unsafe-inline'", "https://cdnjs.cloudflare.com", "https://fonts.googleapis.com", "https://www.googletagmanager.com", "https://ssl.google-analytics.com", "https://www.google-analytics.com", "https://googleads.g.doubleclick.net", "https://www.googleadservices.com"],
+      scriptSrc:     ["'self'", "'unsafe-inline'", "https://cdnjs.cloudflare.com", "https://fonts.googleapis.com", "https://www.googletagmanager.com", "https://ssl.google-analytics.com", "https://www.google-analytics.com", "https://googleads.g.doubleclick.net", "https://www.googleadservices.com", "https://challenges.cloudflare.com"],
+      scriptSrcElem: ["'self'", "'unsafe-inline'", "https://cdnjs.cloudflare.com", "https://fonts.googleapis.com", "https://www.googletagmanager.com", "https://ssl.google-analytics.com", "https://www.google-analytics.com", "https://googleads.g.doubleclick.net", "https://www.googleadservices.com", "https://challenges.cloudflare.com"],
       scriptSrcAttr: ["'unsafe-inline'"],
       styleSrc:      ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
       fontSrc:       ["'self'", "https://fonts.gstatic.com"],
       imgSrc:        ["'self'", "data:", "https:", "https://www.googletagmanager.com", "https://ssl.google-analytics.com", "https://www.google-analytics.com", "https://googleads.g.doubleclick.net"],
-      frameSrc:      ["https://www.google.com", "https://bid.g.doubleclick.net", "https://www.youtube-nocookie.com", "https://www.youtube.com"],
+      frameSrc:      ["https://www.google.com", "https://bid.g.doubleclick.net", "https://www.youtube-nocookie.com", "https://www.youtube.com", "https://challenges.cloudflare.com"],
       connectSrc:    ["'self'", "https://www.google-analytics.com", "https://analytics.google.com", "https://stats.g.doubleclick.net", "https://region1.google-analytics.com", "https://region1.analytics.google.com", "https://googleads.g.doubleclick.net", "https://www.googleadservices.com"],
     },
   },
@@ -52,15 +52,6 @@ app.use(helmet({
 
 // Trust Nginx proxy (needed for correct IP in rate limiter)
 app.set('trust proxy', 1);
-
-// Rate limiter for contact form — max 5 submissions per 15 min per IP
-const contactLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: { error: 'Prea multe solicitări. Încearcă din nou peste 15 minute.' },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
 
 // Real client IP: the site sits behind Cloudflare (-> Nginx -> Node), so the
 // visitor's address arrives in CF-Connecting-IP. Fall back to req.ip (which
@@ -86,6 +77,16 @@ const adminLimiter = rateLimit({
   handler: (req, res) => {
     res.status(429).render('admin/login', { error: 'Prea multe încercări. Încearcă din nou peste 15 minute.' });
   },
+});
+
+// Rate limiter for contact form — max 5 submissions per hour per IP
+const contactLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  message: { error: 'Prea multe solicitări. Încearcă din nou peste o oră.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: clientIpKey,
 });
 
 /* ─── Admin login: per-username lockout ───────────────────────────────── */
@@ -141,10 +142,13 @@ function safeEqual(input, expected) {
 
 // Cache-busting token for CSS links — changes on every restart/deploy
 app.locals.assetVersion = Date.now().toString(36);
+// Public Cloudflare Turnstile site key for the contact form widget
+app.locals.turnstileSiteKey = process.env.TURNSTILE_SITE_KEY || '';
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.urlencoded({ extended: true }));
-app.use(express.json());
+// JSON is only used by the public contact form; keep bodies small.
+app.use(express.json({ limit: '10kb' }));
 app.use(session({
   secret: process.env.SESSION_SECRET || 'edukid-secret',
   resave: false,
@@ -795,18 +799,85 @@ app.post('/admin/images/:filename/delete', requireAdmin, (req, res) => {
 });
 
 /* ─── Contact form POST ───────────────────────────────────────────────── */
-app.post('/contact', contactLimiter, async (req, res) => {
-  const name = String(req.body.name || '').trim();
-  const email = String(req.body.email || '').trim();
-  const phone = String(req.body.phone || '').trim();
-  const age = String(req.body.age || '').trim();
-  const course = String(req.body.course || '').trim();
-  const message = String(req.body.message || '').trim();
-
-  // Basic server-side validation
-  if (!name || !email || !phone || !age || !course || !message) {
-    return res.status(400).json({ error: 'Toate câmpurile sunt obligatorii.' });
+/* Cloudflare Turnstile server-side verification */
+async function verifyTurnstile(token, remoteip) {
+  const secret = process.env.TURNSTILE_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      console.error('Turnstile error: TURNSTILE_SECRET is not configured; rejecting contact submissions.');
+      return false;
+    }
+    console.warn('Turnstile: TURNSTILE_SECRET not set, skipping verification (non-production only).');
+    return true;
   }
+  if (!token || typeof token !== 'string' || token.length > 2048) return false;
+  try {
+    const body = new URLSearchParams({ secret, response: token });
+    if (remoteip) body.append('remoteip', remoteip);
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body,
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await r.json();
+    if (!data.success) console.warn('Turnstile rejected token:', data['error-codes']);
+    return data.success === true;
+  } catch (err) {
+    console.error('Turnstile verify error:', err.message);
+    return false;
+  }
+}
+
+const CONTACT_FIELDS = ['name', 'email', 'phone', 'age', 'course', 'message'];
+const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
+
+/* Returns a Romanian error message, or null when the submission is valid. */
+function validateContact(f) {
+  for (const k of CONTACT_FIELDS) {
+    if (typeof f[k] !== 'string') return 'Toate câmpurile sunt obligatorii.';
+  }
+  // CR/LF are never allowed in single-line fields (blocks email header injection)
+  for (const k of ['name', 'email', 'phone', 'age', 'course']) {
+    if (/[\r\n]/.test(f[k])) return 'Datele introduse conțin caractere nepermise.';
+  }
+  const v = {};
+  for (const k of CONTACT_FIELDS) v[k] = f[k].trim();
+  if (CONTACT_FIELDS.some(k => !v[k])) return 'Toate câmpurile sunt obligatorii.';
+  if (v.name.length > 100) return 'Numele poate avea cel mult 100 de caractere.';
+  if (v.email.length > 254 || !EMAIL_RE.test(v.email)) return 'Adresa de email nu este validă.';
+  if (v.phone.length > 20 || !/^\+?[0-9 ]{6,20}$/.test(v.phone)) return 'Numărul de telefon nu este valid (doar cifre, spații și +).';
+  if (!/^\d{1,3}$/.test(v.age)) return 'Vârsta trebuie să fie un număr (ex: 8).';
+  if (v.message.length > 2000) return 'Mesajul poate avea cel mult 2000 de caractere.';
+  const allowedCourses = loadCourses().filter(c => c.active).map(c => c.title);
+  if (!allowedCourses.includes(v.course)) return 'Te rugăm să alegi un curs din listă.';
+  return null;
+}
+
+app.post('/contact', contactLimiter, async (req, res) => {
+  const body = req.body || {};
+
+  // Honeypot: real visitors never see or fill the "website" field.
+  if (body.website) {
+    return res.status(200).json({ ok: true });
+  }
+
+  const validationError = validateContact(body);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
+  }
+
+  const turnstileToken = body['cf-turnstile-response'] || body.turnstileToken;
+  if (!(await verifyTurnstile(turnstileToken, clientIp(req)))) {
+    return res.status(400).json({ error: 'Verificarea anti-spam a eșuat. Reîncarcă pagina și încearcă din nou.' });
+  }
+
+  const name = body.name.trim();
+  const email = body.email.trim();
+  const phone = body.phone.trim();
+  const age = body.age.trim();
+  const course = body.course.trim();
+  // Normalise line endings in the free-text message
+  const message = body.message.trim().replace(/\r\n?/g, '\n');
 
   if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
     console.error('Mail error: GMAIL_USER or GMAIL_APP_PASSWORD is not configured.');

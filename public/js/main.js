@@ -74,9 +74,16 @@ if (contactForm) {
     event.preventDefault();
 
     const formData = new FormData(contactForm);
-    const hasEmptyField = [...formData.values()].some((value) => !String(value).trim());
+    // Honeypot and Turnstile token are not user-filled fields
+    const SKIP_FIELDS = ['website', 'cf-turnstile-response'];
+    const hasEmptyField = [...formData.entries()]
+      .some(([key, value]) => !SKIP_FIELDS.includes(key) && !String(value).trim());
     if (hasEmptyField) {
       showToast('Te rugăm să completezi toate câmpurile înainte de a trimite solicitarea.');
+      return;
+    }
+    if (contactForm.querySelector('.cf-turnstile') && !formData.get('cf-turnstile-response')) {
+      showToast('Te rugăm să aștepți verificarea anti-spam, apoi trimite din nou.');
       return;
     }
 
@@ -87,10 +94,10 @@ if (contactForm) {
 
     fetch('/contact', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(Object.fromEntries(formData)),
     })
-      .then((res) => {
+      .then(async (res) => {
         if (res.ok) {
           contactForm.reset();
           contactForm.style.display = 'none';
@@ -104,7 +111,14 @@ if (contactForm) {
             gtag('event', 'conversion_event_purchase');
           }
         } else {
-          showToast('Ceva nu a mers. Încearcă din nou sau scrie-ne direct.');
+          let message = 'Ceva nu a mers. Încearcă din nou sau scrie-ne direct.';
+          try {
+            const data = await res.json();
+            if (data && typeof data.error === 'string' && data.error) message = data.error;
+          } catch (e) { /* non-JSON response: keep the generic message */ }
+          showToast(message);
+          // Turnstile tokens are single-use: get a fresh one for the next attempt
+          if (window.turnstile) window.turnstile.reset();
         }
       })
       .catch(() => {

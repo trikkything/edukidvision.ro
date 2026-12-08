@@ -764,6 +764,8 @@ a.course-row { text-decoration: none; color: inherit; }
 }
 
 .contact-form { display: grid; gap: 1.25rem; }
+/* Honeypot field: kept off-screen (not display:none, which some bots skip) */
+.form-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
 
 .form-row {
   display: grid;

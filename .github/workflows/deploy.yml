@@ -45,6 +45,8 @@ jobs:
             ADMIN_USER=${{ secrets.ADMIN_USER }}
             ADMIN_PASSWORD=${{ secrets.ADMIN_PASSWORD }}
             SESSION_SECRET=${{ secrets.SESSION_SECRET }}
+            TURNSTILE_SITE_KEY=${{ secrets.TURNSTILE_SITE_KEY }}
+            TURNSTILE_SECRET=${{ secrets.TURNSTILE_SECRET }}
             PORT=3002
             EOF
 
