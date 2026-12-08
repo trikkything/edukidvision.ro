@@ -155,8 +155,8 @@
         </div>
         <div style="padding:1.25rem">
           <div class="cover-tabs">
-            <button type="button" class="cover-tab is-active" onclick="switchCoverTab('upload', this)">Încarcă fișier</button>
-            <button type="button" class="cover-tab" onclick="switchCoverTab('url', this)">URL extern</button>
+            <button type="button" class="cover-tab is-active" data-cover-tab="upload">Încarcă fișier</button>
+            <button type="button" class="cover-tab" data-cover-tab="url">URL extern</button>
           </div>
 
           <div id="cover-panel-upload" class="cover-tab-panel is-active">
@@ -169,7 +169,7 @@
 
           <div id="cover-panel-url" class="cover-tab-panel">
             <input type="text" id="f-image-url" placeholder="https://example.com/imagine.jpg" style="width:100%" value="" />
-            <button type="button" class="admin-btn admin-btn--sm" style="margin-top:0.5rem" onclick="applyImageUrl()">Aplică URL</button>
+            <button type="button" class="admin-btn admin-btn--sm" style="margin-top:0.5rem" id="apply-image-url">Aplică URL</button>
           </div>
 
           <input type="hidden" name="coverImage" id="f-coverImage" value="<%= post ? post.coverImage : '' %>" />
@@ -210,7 +210,7 @@
               <input type="file" id="gfile-<%= i %>" data-slot="<%= i %>" accept="image/jpeg,image/png,image/webp" style="display:none" />
               <div class="gallery-slot-actions">
                 <label for="gfile-<%= i %>" class="admin-btn admin-btn--sm" style="cursor:pointer">Alege</label>
-                <button type="button" class="admin-btn admin-btn--sm admin-btn--danger" id="gremove-<%= i %>" onclick="removeGallery(<%= i %>)" style="<%= gVal ? '' : 'display:none' %>">✕</button>
+                <button type="button" class="admin-btn admin-btn--sm admin-btn--danger" id="gremove-<%= i %>" data-slot="<%= i %>" style="<%= gVal ? '' : 'display:none' %>">✕</button>
               </div>
               <span class="gallery-slot-status" id="gstatus-<%= i %>"></span>
             </div>
@@ -287,7 +287,7 @@
   </main>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.min.js"></script>
-  <script>
+  <script nonce="<%= cspNonce %>">
     /* ── YouTube helpers ── */
     const YT_ID = /^[A-Za-z0-9_-]{11}$/;
     const VIDEO_SIZES  = ['full', 'large', 'medium'];
@@ -639,7 +639,12 @@
       document.getElementById('gfile-' + i).addEventListener('change', function() {
         if (this.files[0]) uploadGalleryFile(parseInt(this.dataset.slot), this.files[0]);
       });
+      document.getElementById('gremove-' + i).addEventListener('click', () => removeGallery(i));
     }
+
+    document.querySelectorAll('[data-cover-tab]').forEach(btn => {
+      btn.addEventListener('click', () => switchCoverTab(btn.dataset.coverTab, btn));
+    });
 
     /* Apply external URL */
     function applyImageUrl() {
@@ -650,6 +655,8 @@
       prev.src = url;
       prev.classList.add('is-visible');
     }
+
+    document.getElementById('apply-image-url').addEventListener('click', applyImageUrl);
 
     /* Serialize Quill HTML before submit */
     document.getElementById('postForm').addEventListener('submit', () => {

@@ -109,7 +109,7 @@
             <span class="toggle-label"><%= p.active ? 'Activ' : 'Inactiv' %></span>
           </button>
           <a href="/admin/posts/<%= p.id %>/edit" class="admin-btn admin-btn--sm">Editează</a>
-          <form method="POST" action="/admin/posts/<%= p.id %>/delete" style="display:inline" onsubmit="return confirm('Ești sigur că vrei să ștergi acest articol?')">
+          <form method="POST" action="/admin/posts/<%= p.id %>/delete" style="display:inline" data-confirm="Ești sigur că vrei să ștergi acest articol?">
             <button type="submit" class="admin-btn admin-btn--sm admin-btn--danger">Șterge</button>
           </form>
         </div>
@@ -121,7 +121,7 @@
 
   <div class="admin-toast" id="adminToast"></div>
 
-  <script>
+  <script nonce="<%= cspNonce %>">
     function togglePost(btn) {
       const id = btn.dataset.id;
       fetch(`/admin/posts/${id}/toggle`, { method: 'POST', headers: { Accept: 'application/json' } })
@@ -198,6 +198,11 @@
     });
     document.querySelectorAll('.feature-btn').forEach(btn => {
       btn.addEventListener('click', () => featurePost(btn));
+    });
+    document.querySelectorAll('form[data-confirm]').forEach(form => {
+      form.addEventListener('submit', e => {
+        if (!confirm(form.dataset.confirm)) e.preventDefault();
+      });
     });
   </script>
 </body>

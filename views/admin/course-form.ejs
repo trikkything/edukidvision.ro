@@ -95,7 +95,7 @@
       <div class="admin-form-section">
         <div class="admin-form-section-header">
           <h2 class="admin-form-section-title">Grupele noastre (Pentru cine)</h2>
-          <button type="button" class="admin-btn admin-btn--sm" onclick="addRow('forWhom')">+ Adaugă grupă</button>
+          <button type="button" class="admin-btn admin-btn--sm" data-add-row="forWhom">+ Adaugă grupă</button>
         </div>
         <div id="forWhom-list" class="admin-array-list">
           <% if (course) { course.forWhom.forEach((w, i) => { %>
@@ -104,7 +104,7 @@
               <input type="text" placeholder="Grupă (ex: Copii 6–10 ani)" value="<%= w.group %>" data-key="group" />
               <textarea placeholder="Descriere..." rows="2" data-key="desc"><%= w.desc %></textarea>
             </div>
-            <button type="button" class="admin-remove-btn" onclick="removeRow(this)">✕</button>
+            <button type="button" class="admin-remove-btn">✕</button>
           </div>
           <% }); } %>
         </div>
@@ -114,7 +114,7 @@
       <div class="admin-form-section">
         <div class="admin-form-section-header">
           <h2 class="admin-form-section-title">Curriculum</h2>
-          <button type="button" class="admin-btn admin-btn--sm" onclick="addRow('curriculum')">+ Adaugă modul</button>
+          <button type="button" class="admin-btn admin-btn--sm" data-add-row="curriculum">+ Adaugă modul</button>
         </div>
         <div id="curriculum-list" class="admin-array-list">
           <% if (course) { course.curriculum.forEach((c, i) => { %>
@@ -123,7 +123,7 @@
               <input type="text" placeholder="Titlu modul" value="<%= c.title %>" data-key="title" />
               <textarea placeholder="Descriere modul..." rows="2" data-key="desc"><%= c.desc %></textarea>
             </div>
-            <button type="button" class="admin-remove-btn" onclick="removeRow(this)">✕</button>
+            <button type="button" class="admin-remove-btn">✕</button>
           </div>
           <% }); } %>
         </div>
@@ -133,7 +133,7 @@
       <div class="admin-form-section">
         <div class="admin-form-section-header">
           <h2 class="admin-form-section-title">Detalii practice</h2>
-          <button type="button" class="admin-btn admin-btn--sm" onclick="addRow('details')">+ Adaugă detaliu</button>
+          <button type="button" class="admin-btn admin-btn--sm" data-add-row="details">+ Adaugă detaliu</button>
         </div>
         <div id="details-list" class="admin-array-list">
           <% if (course) { course.details.forEach((d, i) => { %>
@@ -142,7 +142,7 @@
               <input type="text" placeholder="Etichetă (ex: Durată lecție)" value="<%= d.label %>" data-key="label" />
               <input type="text" placeholder="Valoare (ex: 60 minute)" value="<%= d.value %>" data-key="value" />
             </div>
-            <button type="button" class="admin-remove-btn" onclick="removeRow(this)">✕</button>
+            <button type="button" class="admin-remove-btn">✕</button>
           </div>
           <% }); } %>
         </div>
@@ -152,7 +152,7 @@
       <!-- <div class="admin-form-section">
         <div class="admin-form-section-header">
           <h2 class="admin-form-section-title">Testimoniale</h2>
-          <button type="button" class="admin-btn admin-btn--sm" onclick="addRow('testimonials')">+ Adaugă testimonial</button>
+          <button type="button" class="admin-btn admin-btn--sm" data-add-row="testimonials">+ Adaugă testimonial</button>
         </div>
         <div id="testimonials-list" class="admin-array-list">
           <% if (course) { course.testimonials.forEach((t, i) => { %>
@@ -161,7 +161,7 @@
               <textarea placeholder="Citat..." rows="2" data-key="quote"><%= t.quote %></textarea>
               <input type="text" placeholder="Autor (ex: Maria D., mamă)" value="<%= t.author %>" data-key="author" />
             </div>
-            <button type="button" class="admin-remove-btn" onclick="removeRow(this)">✕</button>
+            <button type="button" class="admin-remove-btn">✕</button>
           </div>
           <% }); } %>
         </div>
@@ -174,7 +174,7 @@
     </form>
   </main>
 
-  <script>
+  <script nonce="<%= cspNonce %>">
     // Sync color picker with hex input
     const colorPicker = document.getElementById('f-accentColor');
     const colorHex    = document.getElementById('f-accentColorHex');
@@ -201,7 +201,7 @@
         <div class="admin-array-fields${twoCol.includes(section) ? ' admin-array-fields--2col' : ''}">
           ${templates[section]}
         </div>
-        <button type="button" class="admin-remove-btn" onclick="removeRow(this)">✕</button>`;
+        <button type="button" class="admin-remove-btn">✕</button>`;
       list.appendChild(row);
       row.querySelector('input, textarea').focus();
     }
@@ -209,6 +209,15 @@
     function removeRow(btn) {
       btn.closest('.admin-array-row').remove();
     }
+
+    // Buttons are wired here (no inline handlers: CSP blocks them)
+    document.querySelectorAll('[data-add-row]').forEach(btn => {
+      btn.addEventListener('click', () => addRow(btn.dataset.addRow));
+    });
+    document.addEventListener('click', e => {
+      const btn = e.target.closest('.admin-remove-btn');
+      if (btn) removeRow(btn);
+    });
 
     // Serialize on submit
     document.getElementById('courseForm').addEventListener('submit', e => {

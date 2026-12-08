@@ -1,7 +1,7 @@
 // Minimal service worker: caches this page so the shortcut opens instantly,
 // even offline. Cambridge One itself is never cached or touched.
-const CACHE = 'edukid-c1-v1';
-const FILES = ['/cambridge/', '/cambridge/manifest.webmanifest', '/cambridge/icons/icon-192.png'];
+const CACHE = 'edukid-c1-v2';
+const FILES = ['/cambridge/', '/cambridge/app.js', '/cambridge/manifest.webmanifest', '/cambridge/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));

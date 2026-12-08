@@ -1,5 +1,5 @@
 <!-- Google Consent Mode v2 — defaults BEFORE gtag loads -->
-<script>
+<script nonce="<%= cspNonce %>">
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
 
@@ -30,7 +30,7 @@
 
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-MD02LNT1V0"></script>
-<script>
+<script nonce="<%= cspNonce %>">
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());

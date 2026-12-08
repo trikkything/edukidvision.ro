@@ -72,7 +72,7 @@
         <% if (!img.used) { %>
         <form method="POST" action="/admin/images/<%= encodeURIComponent(img.filename) %>/delete"
               class="imgmgr-delete-form"
-              onsubmit="return confirm('Ești sigur că vrei să ștergi imaginea:\n<%= img.filename %>')">
+              data-confirm="Ești sigur că vrei să ștergi imaginea:&#10;<%= img.filename %>">
           <button type="submit" class="admin-btn admin-btn--sm admin-btn--danger" title="Șterge imaginea">Șterge</button>
         </form>
         <% } %>
@@ -83,5 +83,12 @@
     <% } %>
   </main>
 
+  <script nonce="<%= cspNonce %>">
+    document.querySelectorAll('form[data-confirm]').forEach(form => {
+      form.addEventListener('submit', e => {
+        if (!confirm(form.dataset.confirm)) e.preventDefault();
+      });
+    });
+  </script>
 </body>
 </html>

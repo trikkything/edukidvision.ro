@@ -26,6 +26,14 @@ if (menuToggle && siteNav) {
 }
 
 
+/* -- Cookie policy: reset consent ------------------------------------- */
+document.querySelectorAll('[data-action="reset-consent"]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    try { localStorage.removeItem('ekv_consent'); } catch (e) { /* ignore */ }
+    location.reload();
+  });
+});
+
 /* -- Cursuri dropdown --------------------------------------------------- */
 (function () {
   const dropdown = document.getElementById('navDropdownCursuri');
